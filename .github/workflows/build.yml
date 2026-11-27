@@ -90,6 +90,25 @@ jobs:
           KERNEL_NAME: ${{ inputs.kernel_name || 'n0kernel' }}
         run: bash scripts/build.sh
 
+      - name: Build log tail (summary)
+        if: failure()
+        run: |
+          {
+            echo "### Последние 120 строк лога сборки"
+            echo '```'
+            tail -n 120 work/build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.device || 'cmi' }}-build-log
+          path: work/build.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

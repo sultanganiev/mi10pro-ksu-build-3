@@ -14,6 +14,31 @@ die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # ---------------------------------------------------------------------------
+# Логирование
+# ---------------------------------------------------------------------------
+# Весь вывод дублируется в файл: он уходит артефактом, а хвост печатается
+# аннотацией GitHub, чтобы причину падения было видно без скачивания лога.
+LOG_FILE="${LOG_FILE:-$PROJECT_DIR/work/build.log}"
+mkdir -p "$(dirname "$LOG_FILE")"
+: > "$LOG_FILE"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+on_error() {
+  local code=$?
+  trap - ERR
+  sleep 2
+  printf '\n\033[1;31mСБОРКА УПАЛА (код %s)\033[0m\n' "$code"
+  printf '\n--- последние 40 строк лога ---\n'
+  tail -n 40 "$LOG_FILE" || true
+  local msg
+  msg="$(tail -n 200 "$LOG_FILE" | sed -e 's/%/%25/g' -e 's/\r//g' | tr '\n' '\001')"
+  msg="${msg//$'\001'/%0A}"
+  printf '::error title=Build failed (exit %s)::%s\n' "$code" "$msg"
+  exit "$code"
+}
+trap on_error ERR
+
+# ---------------------------------------------------------------------------
 # Параметры (можно переопределить через env / inputs workflow)
 # ---------------------------------------------------------------------------
 KERNEL_REPO="${KERNEL_REPO:-EmanuelCN/kernel_xiaomi_sm8250}"
