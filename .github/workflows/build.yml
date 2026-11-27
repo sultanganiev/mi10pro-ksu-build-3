@@ -1,0 +1,106 @@
+name: Build cmi kernel + KernelSU-Next
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "Репозиторий ядра (owner/repo)"
+        required: false
+        default: "EmanuelCN/kernel_xiaomi_sm8250"
+      kernel_branch:
+        description: "Ветка ядра"
+        required: false
+        default: "miui"
+      defconfig:
+        description: "Defconfig (путь от arch/arm64/configs)"
+        required: false
+        default: "vendor/cmi_defconfig"
+      config_fragments:
+        description: "Фрагменты конфига через пробел (опционально)"
+        required: false
+        default: ""
+      ksu_tag:
+        description: "Тег KernelSU-Next (для 4.19 — *-legacy)"
+        required: false
+        default: "v3.4.0-legacy"
+      hook_mode:
+        description: "Режим хуков KernelSU"
+        required: true
+        type: choice
+        default: "syscall_table"
+        options:
+          - syscall_table
+          - kprobes
+      image_name:
+        description: "Имя образа ядра (auto = определить по конфигу)"
+        required: false
+        default: "auto"
+      device:
+        description: "Кодовое имя устройства"
+        required: false
+        default: "cmi"
+      kernel_name:
+        description: "Название ядра (для строки в AnyKernel3)"
+        required: false
+        default: "n0kernel"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ inputs.device || 'cmi' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex git kmod \
+            libelf-dev libssl-dev lz4 python3 rsync unzip xz-utils zip zstd \
+            clang-14 lld-14 llvm-14 \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Show toolchain versions
+        run: |
+          clang-14 --version | head -n1
+          ld.lld-14 --version | head -n1
+          aarch64-linux-gnu-gcc --version | head -n1
+          arm-linux-gnueabi-gcc --version | head -n1
+
+      - name: Build kernel
+        env:
+          KERNEL_REPO: ${{ inputs.kernel_repo || 'EmanuelCN/kernel_xiaomi_sm8250' }}
+          KERNEL_BRANCH: ${{ inputs.kernel_branch || 'miui' }}
+          DEFCONFIG: ${{ inputs.defconfig || 'vendor/cmi_defconfig' }}
+          CONFIG_FRAGMENTS: ${{ inputs.config_fragments || '' }}
+          KSU_TAG: ${{ inputs.ksu_tag || 'v3.4.0-legacy' }}
+          HOOK_MODE: ${{ inputs.hook_mode || 'syscall_table' }}
+          IMAGE_NAME: ${{ inputs.image_name || 'auto' }}
+          DEVICE: ${{ inputs.device || 'cmi' }}
+          KERNEL_NAME: ${{ inputs.kernel_name || 'n0kernel' }}
+        run: bash scripts/build.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.device || 'cmi' }}-kernel-ksu-next
+          path: work/dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: work/dist/*.zip
+          generate_release_notes: true
